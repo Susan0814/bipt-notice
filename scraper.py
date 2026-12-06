@@ -1,4 +1,4 @@
-﻿#!/usr/bin/env python3
+#!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
 北石化通知监控 · 云端版（GitHub Actions 用）
@@ -68,7 +68,7 @@ def load_cfg():
     return dict(DEFAULTS)
 
 
-def fetch(url, retry=2):
+def fetch(url, retry=2, timeout=30):
     last = None
     for i in range(retry + 1):
         try:
@@ -76,7 +76,7 @@ def fetch(url, retry=2):
                 "User-Agent": UA,
                 "Accept-Language": "zh-CN,zh;q=0.9",
             })
-            with urllib.request.urlopen(req, timeout=30, context=CTX) as r:
+            with urllib.request.urlopen(req, timeout=timeout, context=CTX) as r:
                 raw = r.read()
             txt = raw.decode("utf-8", "replace")
             if txt.count("\ufffd") > 20:
@@ -188,6 +188,45 @@ def save_csv(rows):
             w.writerow([h.get("d", ""), h.get("sn", ""), h.get("t", ""), h.get("u", ""), h.get("f", ""), h.get("x", "")])
 
 
+STATUS = os.path.join(DATA_DIR, "source_status.json")
+LOCAL_HIST = os.path.join(DATA_DIR, "local_history.jsonl")
+
+
+def load_status():
+    if os.path.exists(STATUS):
+        try:
+            with open(STATUS, "r", encoding="utf-8") as f:
+                return json.load(f)
+        except Exception:
+            return {}
+    return {}
+
+
+def save_status(st):
+    os.makedirs(DATA_DIR, exist_ok=True)
+    with open(STATUS, "w", encoding="utf-8", newline="") as f:
+        json.dump(st, f, ensure_ascii=False, indent=2)
+
+
+def load_local_history():
+    """由校园网内的电脑推送过来的补充数据（云端只读合并，不回写）"""
+    if not os.path.exists(LOCAL_HIST):
+        return []
+    out = []
+    with open(LOCAL_HIST, "r", encoding="utf-8") as f:
+        for line in f:
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                o = json.loads(line)
+                if o.get("u"):
+                    out.append(o)
+            except Exception:
+                pass
+    return out
+
+
 def match_topics(title, topics):
     out = []
     hay = (title or "").lower()
@@ -258,7 +297,8 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Micr
 .chip-topic:hover{border-color:#e59a9a}
 .chip-topic.on{background:#d94b4b;border-color:#d94b4b;color:#fff;box-shadow:0 3px 10px rgba(217,75,75,.26)}
 .date{font-variant-numeric:tabular-nums}
-.ago::before{content:"\00b7";margin-right:5px}
+.ago::before{content:"\u00b7 ";margin-right:2px}
+.note{background:#f4f7fb;border:1px solid #e2eaf4;color:#5b7089;border-radius:10px;padding:9px 12px;font-size:11.5px;margin-bottom:10px;line-height:1.65}
 .ex{margin-top:6px;font-size:12.5px;color:#7c8b9d;line-height:1.6;display:none}
 .item.open .ex{display:block}
 .morebtn{width:100%;border:none;background:#fff;color:#1e6fc4;font-size:13.5px;padding:14px;cursor:pointer;border-top:1px solid #f0f4f9}
@@ -314,7 +354,7 @@ items.forEach(function(el){
 apply();"""
 
 
-def render(rows, sources, topics, errors, update_time, new_urls, label=""):
+def render(rows, sources, topics, notes, update_time, new_urls, label=""):
     total = len(rows)
     src_count = {s["key"]: 0 for s in sources}
     topic_count = {t["key"]: 0 for t in topics}
@@ -350,8 +390,8 @@ def render(rows, sources, topics, errors, update_time, new_urls, label=""):
         a('<div class="stat">%s <b>%d</b></div>' % (esc(s["tag"]), src_count.get(s["key"], 0)))
     a('</div></div>')
 
-    if errors:
-        a('<div class="err">本次部分来源抓取失败（历史记录不受影响）：%s</div>' % esc("；".join(errors)))
+    for _n in notes:
+        a('<div class="note">%s</div>' % esc(_n))
 
     a('<div class="searchbar"><span class="ic">&#128269;</span><input id="q" type="search" placeholder="搜索标题 / 关键词，如：四六级、竞赛、报名"></div>')
     a('<div class="chips">')
@@ -408,9 +448,19 @@ def main():
     max_pages = int(cfg.get("maxPages", 80))
 
     rows = load_history()
+    status = load_status()
+    merged = 0
+    extra = load_local_history()
+    if extra:
+        have = {r["u"] for r in rows}
+        for e in extra:
+            if e["u"] not in have:
+                rows.append(e)
+                have.add(e["u"])
+                merged += 1
     known = {r["u"] for r in rows}
     is_first = len(rows) == 0
-    new_items, errors = [], []
+    new_items, errors, notes = [], [], []
 
     if not rebuild:
         print("开始抓取 4 个来源（翻页到 %s）..." % since.isoformat())
@@ -422,7 +472,10 @@ def main():
                 if k > 0 and pu == base:
                     break
                 try:
-                    html = fetch(pu)
+                    if s.get("intranet"):
+                        html = fetch(pu, retry=0, timeout=8)
+                    else:
+                        html = fetch(pu)
                     items = parse_items(html, pu)
                     if not items:
                         if k == 0:
@@ -444,13 +497,15 @@ def main():
                 except Exception as e:
                     if k == 0:
                         failed = True
-                        errors.append("%s：%s" % (s["name"], e))
+                        if not s.get("intranet"):
+                            errors.append("%s：%s" % (s["name"], e))
                     break
                 k += 1
             if failed:
                 print("  [失败] %s" % s["name"])
             else:
                 print("  [OK] %s  %d 条（%d 页）" % (s["name"], got, k + 1))
+                status[s["key"]] = now_cst().strftime("%Y-%m-%d %H:%M")
 
         # 只给最新 30 条新记录抓正文摘要
         for i, it in enumerate(new_items):
@@ -459,6 +514,7 @@ def main():
             it["x"] = get_excerpt(it["u"])
             time.sleep(0.25)
 
+        save_status(status)
         fresh_cut = now_cst().date() - datetime.timedelta(days=7)
         new_urls = {it["u"] for it in new_items if it["d"] >= fresh_cut.isoformat()}
         if is_first:
@@ -470,10 +526,29 @@ def main():
         print("重建模式：不联网，只按历史库生成页面")
         new_urls = set()
 
+    today = now_cst().date().isoformat()
+    for _s in sources:
+        _last = status.get(_s["key"], "")
+        if _last[:10] == today:
+            continue
+        if _s.get("intranet"):
+            if _last:
+                notes.append("%s 是校园网内网，GitHub 的服务器在境外访问不到。"
+                             "这个板块在云端停在 %s 的数据，新通知请看电脑上的本地页面。"
+                             % (_s["name"], _last[:10]))
+            else:
+                notes.append("%s 是校园网内网，GitHub 的服务器在境外访问不到，"
+                             "这个板块在云端不会更新，新通知请看电脑上的本地页面。" % _s["name"])
+        elif _last:
+            notes.append("%s 今天没抓到内容（上次成功 %s），历史记录不受影响，明天会自动重试。"
+                         % (_s["name"], _last[:10]))
+
     rows.sort(key=lambda r: (r.get("d", ""), r.get("f", "")), reverse=True)
-    render(rows, sources, topics, errors,
+    render(rows, sources, topics, notes,
            now_cst().strftime("%Y-%m-%d %H:%M:%S"),
            new_urls)
+    if merged:
+        print("已并入本机推送数据 %d 条" % merged)
     print("已生成 %s（累计 %d 条，本次新增 %d 条）" % (OUT, len(rows), len(new_urls)))
 
 

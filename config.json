@@ -39,7 +39,7 @@
       "enabled": true
     },
     {
-      "key": "info",
+      "key": "info", "intranet": true,
       "name": "信息门户",
       "tag": "门户",
       "url": "https://info.bipt.edu.cn/xxxx/xxtzgg/index.htm",

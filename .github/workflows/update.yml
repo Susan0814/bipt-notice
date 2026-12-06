@@ -5,6 +5,10 @@ on:
     # 北京时间 08:00（GitHub 使用 UTC，CST = UTC+8）
     - cron: "0 0 * * *"
   workflow_dispatch: {}   # 支持手动点一下立即运行
+  push:
+    # 校园网内的电脑推动 data/local_history.jsonl 后，云端立即重新合并出页面
+    paths:
+      - "data/local_history.jsonl"
 
 permissions:
   contents: write
