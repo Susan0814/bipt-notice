@@ -453,11 +453,18 @@ def main():
     extra = load_local_history()
     if extra:
         have = {r["u"] for r in rows}
+        seen_f = {}
         for e in extra:
+            k, f = e.get("s"), (e.get("f") or "")
+            if k and f > seen_f.get(k, ""):
+                seen_f[k] = f
             if e["u"] not in have:
                 rows.append(e)
                 have.add(e["u"])
                 merged += 1
+        for k, f in seen_f.items():
+            if f and f[:16] > (status.get(k, "") or "")[:16]:
+                status[k] = f[:16]
     known = {r["u"] for r in rows}
     is_first = len(rows) == 0
     new_items, errors, notes = [], [], []
