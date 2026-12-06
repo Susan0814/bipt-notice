@@ -1,0 +1,56 @@
+{
+  "popupMode": "always",
+  "syncDir": "",
+  "pagesPerSource": 5,
+  "sinceDate": "2024-09-01",
+  "maxPages": 80,
+  "topics": [
+    {
+      "key": "race",
+      "name": "竞赛",
+      "keywords": [
+        "竞赛", "大赛", "挑战杯", "互联网+", "创新创业", "学科竞赛", "选拔赛", "校赛", "省赛", "国赛",
+        "总决赛", "赛区", "获奖", "喜报", "获奖名单", "一等奖", "二等奖", "三等奖", "特等奖",
+        "金奖", "银奖", "铜奖", "优秀奖", "蓝桥杯", "数学建模", "生命科学竞赛", "节能减排",
+        "电子设计", "程序设计", "机器人", "创新创业训练", "URT", "致远杯", "作品征集", "征文"
+      ],
+      "block": [
+        "奖学金", "奖助学金", "助学金", "奖教金", "助学贷款",
+        "中标公告", "采购", "招标", "询价", "磋商", "废标", "租赁", "维保", "中标结果", "项目采购",
+        "会务", "成交公告", "比选公告",
+        "教师", "教职工", "教学奖", "评选办法", "数据信息采集"
+      ],
+      "allow": ["大学生", "学生", "研究生", "参赛", "团队"]
+    }
+  ],
+  "sources": [
+    {
+      "key": "school",
+      "name": "学校通知",
+      "tag": "学校",
+      "url": "https://www.bipt.edu.cn/tzgg/index.htm",
+      "enabled": true
+    },
+    {
+      "key": "jwc",
+      "name": "教务处",
+      "tag": "教务",
+      "url": "https://www.bipt.edu.cn/pub/jwc/tzgg/index.htm",
+      "enabled": true
+    },
+    {
+      "key": "info",
+      "name": "信息门户",
+      "tag": "门户",
+      "url": "https://info.bipt.edu.cn/xxxx/xxtzgg/index.htm",
+      "enabled": true
+    },
+    {
+      "key": "syy",
+      "name": "生药学院",
+      "tag": "生药",
+      "url": "https://www.bipt.edu.cn/pub/shengyaoxueyuan/tzgg/index.htm",
+      "enabled": true
+    }
+  ]
+}
