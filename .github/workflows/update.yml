@@ -1,0 +1,47 @@
+name: 每日更新通知
+
+on:
+  schedule:
+    # 北京时间 08:00（GitHub 使用 UTC，CST = UTC+8）
+    - cron: "0 0 * * *"
+  workflow_dispatch: {}   # 支持手动点一下立即运行
+
+permissions:
+  contents: write
+
+concurrency:
+  group: daily-update
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: 拉取仓库
+        uses: actions/checkout@v4
+
+      - name: 安装 Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: 抓取并生成网页
+        run: python scraper.py
+
+      - name: 记录运行时间（心跳，防止 60 天无活动被暂停）
+        run: |
+          mkdir -p data
+          TZ=Asia/Shanghai date +"%Y-%m-%d %H:%M:%S" > data/last_run.txt
+
+      - name: 提交更新
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add index.html data/history.jsonl data/history.csv data/last_run.txt
+          if git diff --cached --quiet; then
+            echo "没有变化，跳过提交"
+          else
+            git commit -m "auto: 通知更新 $(TZ=Asia/Shanghai date +'%Y-%m-%d %H:%M')"
+            git push
+          fi
