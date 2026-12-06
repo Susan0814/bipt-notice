@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+﻿#!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
 北石化通知监控 · 云端版（GitHub Actions 用）
@@ -9,6 +9,13 @@
     python scraper.py --rebuild  # 不联网，仅用 data/history.jsonl 重新生成页面
 """
 import sys, os, re, json, time, ssl, datetime, urllib.request, urllib.parse
+
+CST = datetime.timezone(datetime.timedelta(hours=8))
+
+
+def now_cst():
+    """统一用北京时间，避免 GitHub 机器走 UTC 导致页面时间差 8 小时"""
+    return datetime.datetime.now(CST)
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 DATA_DIR = os.path.join(ROOT, "data")
@@ -203,7 +210,7 @@ def ago(d):
         dd = datetime.date.fromisoformat(d)
     except Exception:
         return ""
-    n = (datetime.date.today() - dd).days
+    n = (now_cst().date() - dd).days
     if n <= 0:
         return "今天"
     if n == 1:
@@ -324,7 +331,7 @@ def render(rows, sources, topics, errors, update_time, new_urls, label=""):
                 topic_count[kk] += 1
 
     new_count = len(new_urls)
-    today = datetime.date.today().isoformat()
+    today = now_cst().date().isoformat()
     out = []
     a = out.append
     a('<!DOCTYPE html>')
@@ -427,7 +434,7 @@ def main():
                         new_items.append({
                             "u": it["u"], "t": it["t"], "d": it["d"],
                             "s": s["key"], "sn": s["name"], "st": s["tag"],
-                            "f": datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S"), "x": "",
+                            "f": now_cst().strftime("%Y-%m-%d %H:%M:%S"), "x": "",
                         })
                     got += len(items)
                     recent = sum(1 for x in items if x["d"] >= since.isoformat())
@@ -452,7 +459,7 @@ def main():
             it["x"] = get_excerpt(it["u"])
             time.sleep(0.25)
 
-        fresh_cut = datetime.date.today() - datetime.timedelta(days=7)
+        fresh_cut = now_cst().date() - datetime.timedelta(days=7)
         new_urls = {it["u"] for it in new_items if it["d"] >= fresh_cut.isoformat()}
         if is_first:
             new_urls = set()
@@ -465,7 +472,7 @@ def main():
 
     rows.sort(key=lambda r: (r.get("d", ""), r.get("f", "")), reverse=True)
     render(rows, sources, topics, errors,
-           datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+           now_cst().strftime("%Y-%m-%d %H:%M:%S"),
            new_urls)
     print("已生成 %s（累计 %d 条，本次新增 %d 条）" % (OUT, len(rows), len(new_urls)))
 
