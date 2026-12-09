@@ -218,11 +218,11 @@ def load_newmap():
             m = json.load(f) or {}
     except Exception:
         return {}
-    cut = now_cst().replace(tzinfo=None) - timedelta(days=7)
+    cut = now_cst().replace(tzinfo=None) - datetime.timedelta(days=7)
     out = {}
     for k, v in m.items():
         try:
-            if datetime.strptime(str(v)[:19], "%Y-%m-%d %H:%M:%S") >= cut:
+            if datetime.datetime.strptime(str(v)[:19], "%Y-%m-%d %H:%M:%S") >= cut:
                 out[k] = v
         except Exception:
             pass
@@ -513,10 +513,10 @@ def main():
     fresh_file = os.path.exists(NEWFILE)
     newmap = load_newmap()
     if not fresh_file:
-        _c24 = now_cst().replace(tzinfo=None) - timedelta(hours=24)
+        _c24 = now_cst().replace(tzinfo=None) - datetime.timedelta(hours=24)
         for _r in rows:
             try:
-                if datetime.strptime(str(_r.get("f", ""))[:19], "%Y-%m-%d %H:%M:%S") >= _c24:
+                if datetime.datetime.strptime(str(_r.get("f", ""))[:19], "%Y-%m-%d %H:%M:%S") >= _c24:
                     newmap[_r["u"]] = _r.get("f", "")
             except Exception:
                 pass
