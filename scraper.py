@@ -444,8 +444,6 @@ def render(rows, sources, topics, notes, update_time, new_urls, run_new=0, label
     for t in topics:
         a('<div class="chip chip-topic" data-f="topic:%s">%s<span>%d</span></div>'
           % (esc(t["key"]), esc(t["name"]), topic_count.get(t["key"], 0)))
-    if len(new_urls) > 0:
-        a('<div class="chip" data-f="new">新<span>%d</span></div>' % len(new_urls))
     for s in sources:
         a('<div class="chip" data-f="%s">%s<span>%d</span></div>'
           % (esc(s["key"]), esc(s["name"]), src_count.get(s["key"], 0)))
