@@ -42,7 +42,7 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add index.html data/history.jsonl data/history.csv data/last_run.txt
+          git add index.html data/history.jsonl data/history.csv data/last_run.txt data/new_items.json data/source_status.json
           if git diff --cached --quiet; then
             echo "没有变化，跳过提交"
           else
