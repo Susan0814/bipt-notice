@@ -189,6 +189,7 @@ def save_csv(rows):
 
 
 STATUS = os.path.join(DATA_DIR, "source_status.json")
+NEWFILE = os.path.join(DATA_DIR, "new_items.json")
 LOCAL_HIST = os.path.join(DATA_DIR, "local_history.jsonl")
 
 
@@ -206,6 +207,34 @@ def save_status(st):
     os.makedirs(DATA_DIR, exist_ok=True)
     with open(STATUS, "w", encoding="utf-8", newline="") as f:
         json.dump(st, f, ensure_ascii=False, indent=2)
+
+
+def load_newmap():
+    m = {}
+    if not os.path.exists(NEWFILE):
+        return m
+    try:
+        with open(NEWFILE, "r", encoding="utf-8") as f:
+            m = json.load(f) or {}
+    except Exception:
+        return {}
+    cut = now_cst().replace(tzinfo=None) - timedelta(days=7)
+    out = {}
+    for k, v in m.items():
+        try:
+            if datetime.strptime(str(v)[:19], "%Y-%m-%d %H:%M:%S") >= cut:
+                out[k] = v
+        except Exception:
+            pass
+    return out
+
+
+def save_newmap(m):
+    try:
+        with open(NEWFILE, "w", encoding="utf-8", newline="") as f:
+            json.dump(m, f, ensure_ascii=False)
+    except Exception as e:
+        print("保存 new_items.json 失败:", e)
 
 
 def load_local_history():
@@ -314,8 +343,27 @@ body{padding:12px 9px 30px}
 .t{font-size:14px}
 }"""
 
-JS = """var PAGE=40, shown=PAGE, filter='all', kw='';
+JS = """var filter='all', kw='';
 var items=[].slice.call(document.querySelectorAll('.item'));
+var RKEY='bipt_read_v1', READ={};
+try{ READ = JSON.parse(localStorage.getItem(RKEY)||'{}') || {}; }catch(e){ READ={}; }
+function saveRead(){
+  try{
+    var ks=Object.keys(READ);
+    if(ks.length>5000){ ks.sort(function(a,b){return READ[a]-READ[b]}); ks.slice(0,ks.length-5000).forEach(function(k){delete READ[k]}); }
+    localStorage.setItem(RKEY, JSON.stringify(READ));
+  }catch(e){}
+}
+function markRead(u){ if(!u){return} READ[u]=Date.now(); saveRead(); }
+function clearNew(el){ el.classList.remove('is-new'); var s=el.querySelector('.new'); if(s){s.parentNode.removeChild(s)} }
+items.forEach(function(el){
+  var a=el.querySelector('a.t'); if(!a){return}
+  var u=a.getAttribute('href');
+  if(u && READ[u]){ clearNew(el) }
+  ['click','auxclick'].forEach(function(ev){
+    a.addEventListener(ev,function(){ markRead(u); clearNew(el) });
+  });
+});
 function apply(){
   var n=0;
   items.forEach(function(el){
@@ -325,26 +373,20 @@ function apply(){
     else if(filter.indexOf('topic:')===0){okF=el.classList.contains('topic-'+filter.substring(6))}
     else{okF=el.classList.contains('s-'+filter)}
     var okK = !kw || (el.getAttribute('data-k')||'').indexOf(kw)>=0;
-    var ok = okF && okK;
-    el.dataset.match = ok ? '1' : '0';
-    if(ok){ n++; el.classList.toggle('hide', n>shown); }
-    else { el.classList.add('hide'); }
+    el.dataset.match = (okF&&okK) ? '1' : '0';
+    if(okF&&okK){ n++; el.classList.remove('hide') } else { el.classList.add('hide') }
   });
   var none=document.getElementById('none');
   if(none){none.classList.toggle('hide', n>0)}
-  var m=document.getElementById('more');
-  if(m){m.style.display = (n>shown) ? '' : 'none'}
 }
 document.querySelectorAll('.chip').forEach(function(c){
   c.addEventListener('click',function(){
     document.querySelectorAll('.chip').forEach(function(x){x.classList.remove('on')});
-    c.classList.add('on'); filter=c.getAttribute('data-f'); shown=PAGE; apply();
+    c.classList.add('on'); filter=c.getAttribute('data-f'); apply();
   });
 });
 var q=document.getElementById('q');
-if(q){q.addEventListener('input',function(e){kw=e.target.value.trim().toLowerCase(); shown=PAGE; apply();});}
-var mb=document.getElementById('more');
-if(mb){mb.addEventListener('click',function(){shown+=PAGE; apply();});}
+if(q){q.addEventListener('input',function(e){kw=e.target.value.trim().toLowerCase(); apply();});}
 items.forEach(function(el){
   el.addEventListener('click',function(e){
     if(e.target.tagName==='A') return;
@@ -354,11 +396,14 @@ items.forEach(function(el){
 apply();"""
 
 
-def render(rows, sources, topics, notes, update_time, new_urls, label=""):
+def render(rows, sources, topics, notes, update_time, new_urls, run_new=0, label=""):
     total = len(rows)
     src_count = {s["key"]: 0 for s in sources}
     topic_count = {t["key"]: 0 for t in topics}
     topic_name = {t["key"]: t["name"] for t in topics}
+    tag_by_key = {s["key"]: s["tag"] for s in sources}
+    name_by_key = {s["key"]: s["name"] for s in sources}
+    ordered = [h for h in rows if h["u"] in new_urls] + [h for h in rows if h["u"] not in new_urls]
     rec_topic = {}
     for h in rows:
         k = h.get("s")
@@ -370,7 +415,7 @@ def render(rows, sources, topics, notes, update_time, new_urls, label=""):
             if kk in topic_count:
                 topic_count[kk] += 1
 
-    new_count = len(new_urls)
+    new_count = run_new
     today = now_cst().date().isoformat()
     out = []
     a = out.append
@@ -399,37 +444,36 @@ def render(rows, sources, topics, notes, update_time, new_urls, label=""):
     for t in topics:
         a('<div class="chip chip-topic" data-f="topic:%s">%s<span>%d</span></div>'
           % (esc(t["key"]), esc(t["name"]), topic_count.get(t["key"], 0)))
-    if new_count > 0:
-        a('<div class="chip" data-f="new">本次新增<span>%d</span></div>' % new_count)
+    if len(new_urls) > 0:
+        a('<div class="chip" data-f="new">新<span>%d</span></div>' % len(new_urls))
     for s in sources:
         a('<div class="chip" data-f="%s">%s<span>%d</span></div>'
           % (esc(s["key"]), esc(s["name"]), src_count.get(s["key"], 0)))
     a('</div>')
 
     a('<div class="card"><div id="list">')
-    for idx, h in enumerate(rows, 1):
+    for idx, h in enumerate(ordered, 1):
         keys = rec_topic.get(h["u"], [])
         cls = "item s-" + str(h.get("s", ""))
         if h["u"] in new_urls:
             cls += " is-new"
         for k in keys:
             cls += " topic-" + k
-        if idx > 40:
-            cls += " hide"
         badges = "".join('<span class="badge b-topic">%s</span>' % esc(topic_name[k]) for k in keys if k in topic_name)
-        search_key = esc((h.get("t", "") + " " + h.get("sn", "") + " " + h.get("x", "")).lower())
+        sn_label = name_by_key.get(h.get("s"), h.get("sn", ""))
+        st_label = tag_by_key.get(h.get("s"), h.get("st", ""))
+        search_key = esc((h.get("t", "") + " " + sn_label + " " + st_label + " " + h.get("x", "")).lower())
         ag = ago(h.get("d", ""))
         a('<div class="%s" data-k="%s">' % (cls, search_key))
         a('<a class="t" href="%s" target="_blank" rel="noopener">%s%s</a>'
           % (esc(h.get("u", "")), esc(h.get("t", "")), '<span class="new">新</span>' if h["u"] in new_urls else ""))
         a('<div class="meta">%s<span class="badge b-%s">%s</span><span class="date">%s</span>%s</div>'
-          % (badges, esc(str(h.get("s", ""))), esc(h.get("st", "")), esc(h.get("d", "")),
+          % (badges, esc(str(h.get("s", ""))), esc(st_label), esc(h.get("d", "")),
              ('<span class="ago">%s</span>' % ag) if ag else ""))
         if h.get("x"):
             a('<div class="ex">%s</div>' % esc(h["x"]))
         a('</div>')
     a('</div>')
-    a('<button class="morebtn" id="more">加载更多</button>')
     a('<div class="empty hide" id="none">没有匹配的记录</div>')
     a('</div>')
     a('<div class="foot">云端每日自动抓取 · 历史永久保存在仓库 data/history.jsonl<br>'
@@ -466,6 +510,16 @@ def main():
             if f and f[:16] > (status.get(k, "") or "")[:16]:
                 status[k] = f[:16]
     known = {r["u"] for r in rows}
+    fresh_file = os.path.exists(NEWFILE)
+    newmap = load_newmap()
+    if not fresh_file:
+        _c24 = now_cst().replace(tzinfo=None) - timedelta(hours=24)
+        for _r in rows:
+            try:
+                if datetime.strptime(str(_r.get("f", ""))[:19], "%Y-%m-%d %H:%M:%S") >= _c24:
+                    newmap[_r["u"]] = _r.get("f", "")
+            except Exception:
+                pass
     is_first = len(rows) == 0
     new_items, errors, notes = [], [], []
 
@@ -522,16 +576,17 @@ def main():
             time.sleep(0.25)
 
         save_status(status)
-        fresh_cut = now_cst().date() - datetime.timedelta(days=7)
-        new_urls = {it["u"] for it in new_items if it["d"] >= fresh_cut.isoformat()}
-        if is_first:
-            new_urls = set()
+        run_new = 0 if is_first else len(new_items)
+        if not is_first:
+            stamp = now_cst().strftime("%Y-%m-%d %H:%M:%S")
+            for it in new_items:
+                newmap.setdefault(it["u"], stamp)
         rows.extend(new_items)
         save_history(rows)
         save_csv(rows)
     else:
         print("重建模式：不联网，只按历史库生成页面")
-        new_urls = set()
+        run_new = 0
 
     today = now_cst().date().isoformat()
     for _s in sources:
@@ -540,23 +595,26 @@ def main():
             continue
         if _s.get("intranet"):
             if _last:
-                notes.append("%s 是校园网内网，GitHub 的服务器在境外访问不到。"
-                             "这个板块在云端停在 %s 的数据，新通知请看电脑上的本地页面。"
-                             % (_s["name"], _last[:10]))
+                notes.append("「内网」这一栏是校园网内部地址，GitHub 的服务器在境外访问不到。"
+                             "云端停在这里显示 %s 的数据，更新更快的通知请看电脑上的本地页面。"
+                             % _last[:10])
             else:
-                notes.append("%s 是校园网内网，GitHub 的服务器在境外访问不到，"
-                             "这个板块在云端不会更新，新通知请看电脑上的本地页面。" % _s["name"])
+                notes.append("「内网」这一栏是校园网内部地址，GitHub 的服务器在境外访问不到，"
+                             "云端不会更新，更新更快的通知请看电脑上的本地页面。")
         elif _last:
             notes.append("%s 今天没抓到内容（上次成功 %s），历史记录不受影响，明天会自动重试。"
                          % (_s["name"], _last[:10]))
 
+    all_urls = {r["u"] for r in rows}
+    new_urls = {u for u in newmap.keys() if u in all_urls}
+    save_newmap({u: newmap[u] for u in new_urls})
     rows.sort(key=lambda r: (r.get("d", ""), r.get("f", "")), reverse=True)
     render(rows, sources, topics, notes,
            now_cst().strftime("%Y-%m-%d %H:%M:%S"),
-           new_urls)
+           new_urls, run_new)
     if merged:
         print("已并入本机推送数据 %d 条" % merged)
-    print("已生成 %s（累计 %d 条，本次新增 %d 条）" % (OUT, len(rows), len(new_urls)))
+    print("已生成 %s（累计 %d 条，本次新增 %d 条，未读新标 %d 条）" % (OUT, len(rows), run_new, len(new_urls)))
 
 
 if __name__ == "__main__":
